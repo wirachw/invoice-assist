@@ -67,3 +67,24 @@
   - `CASE-12` (แก้เอกสารหลังตรวจและอนุมัติ): รุ่นข้อมูลเพิ่ม สถานะตรวจเปลี่ยนเป็น `STALE` การอนุมัติถูกยกเลิกเป็น `INVALIDATED` และตรวจซ้ำพบรหัส `R04`
 
 ผู้ใช้สามารถกดรันซ้ำแบบสดได้ที่หน้า **ทดสอบ** ในแอปได้ทุกเวลา
+
+## 6. วิธีติดตั้งและรันในเครื่อง (Local Setup)
+
+ใช้ Node.js และ `npm` (lockfile มาตรฐานคือ `package-lock.json`):
+
+```bash
+# 1. ติดตั้ง dependencies จาก lockfile
+npm ci
+
+# 2. (ตัวเลือก) ตั้งค่า GEMINI_API_KEY ฝั่งเซิร์ฟเวอร์หากต้องการทดสอบแท็บ Gemini
+cp .env.example .env
+
+# 3. ตรวจสอบ TypeScript และ build
+npx tsc --noEmit
+npm run build
+
+# 4. รันแอปในเครื่อง (ค่าเริ่มต้นพอร์ต 3000 หรือกำหนด PORT=3001)
+npm run dev
+# หรือรันเวอร์ชัน production หลัง build:
+npm run start
+```
