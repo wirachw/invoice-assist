@@ -1,0 +1,6 @@
+{
+  "name": "ระบบตรวจสอบใบแจ้งหนี้ (AP Verification)",
+  "description": "เว็บแอปต้นแบบภาษาไทยสำหรับเจ้าหน้าที่บัญชีจ่าย ตรวจสอบใบแจ้งหนี้ 3-Way Match (Invoice/PO/GR) ด้วยกฎกำหนดแน่นอน การอนุมัติโดยคน บันทึก Audit Log ชุดทดสอบเฉลยแยก และอ่านเอกสาร/อธิบายผลด้วย Gemini ฝั่งเซิร์ฟเวอร์",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
