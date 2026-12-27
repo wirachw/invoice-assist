@@ -91,9 +91,29 @@ function createInitialState() {
   return { initialVerifications, dataVersions, initialLogs };
 }
 
+const DEMO_SESSION_KEY = 'ap_demo_session';
+
+function readDemoSession(): { role: UserRole; actorName: string } | null {
+  try {
+    const raw = sessionStorage.getItem(DEMO_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { role?: UserRole; actorName?: string };
+    if (parsed.role && parsed.role in SIMULATED_ROLES) {
+      return {
+        role: parsed.role,
+        actorName: parsed.actorName?.trim() || SIMULATED_ROLES[parsed.role].defaultActor,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 export default function App() {
   const [initial] = useState(createInitialState);
-  const [loggedIn, setLoggedIn] = useState(false);
+  const [initialSession] = useState(readDemoSession);
+  const [loggedIn, setLoggedIn] = useState(Boolean(initialSession));
   const [page, setPage] = useState<AppPage>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -113,8 +133,10 @@ export default function App() {
   // Separated human approval & role state (prototype simulation)
   const [approvals, setApprovals] = useState<Record<string, InvoiceApprovalRecord>>({});
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(initial.initialLogs);
-  const [currentRole, setCurrentRole] = useState<UserRole>('AP_MANAGER');
-  const [actorName, setActorName] = useState(SIMULATED_ROLES.AP_MANAGER.defaultActor);
+  const [currentRole, setCurrentRole] = useState<UserRole>(initialSession?.role ?? 'AP_MANAGER');
+  const [actorName, setActorName] = useState(
+    initialSession?.actorName ?? SIMULATED_ROLES.AP_MANAGER.defaultActor
+  );
 
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initial.initialVerifications[0]?.invoice_key ?? null
@@ -451,9 +473,18 @@ export default function App() {
   if (!loggedIn) {
     return (
       <LoginView
-        onLogin={(role) => {
+        onLogin={(role, customActorName) => {
+          const finalActor = customActorName.trim() || SIMULATED_ROLES[role].defaultActor;
           setCurrentRole(role);
-          setActorName(SIMULATED_ROLES[role].defaultActor);
+          setActorName(finalActor);
+          try {
+            sessionStorage.setItem(
+              DEMO_SESSION_KEY,
+              JSON.stringify({ role, actorName: finalActor })
+            );
+          } catch {
+            // ignore storage errors
+          }
           setPage('dashboard');
           setMobileMenuOpen(false);
           setLoggedIn(true);
@@ -535,7 +566,17 @@ export default function App() {
         <div className="px-5 py-4 border-t border-white/10 text-[11px] text-slate-300 space-y-1">
           <div className="text-white font-medium truncate">{actorName}</div>
           <div className="truncate">{SIMULATED_ROLES[currentRole].label} (จำลอง)</div>
-          <button onClick={() => setLoggedIn(false)} className="underline hover:text-white">
+          <button
+            onClick={() => {
+              try {
+                sessionStorage.removeItem(DEMO_SESSION_KEY);
+              } catch {
+                // ignore storage errors
+              }
+              setLoggedIn(false);
+            }}
+            className="underline hover:text-white cursor-pointer"
+          >
             ออกจากระบบ
           </button>
         </div>
