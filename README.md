@@ -1,5 +1,34 @@
 # AI Invoice Verification Assistant (ระบบตรวจสอบใบแจ้งหนี้ต้นแบบ)
 
+> [!NOTE]
+> **ต้นแบบใช้ข้อมูลจำลองเท่านั้น (Prototype with Mock Data Only):** แอปนี้เป็นต้นแบบสำหรับสาธิตแนวคิด ใช้ข้อมูลจำลองทั้งหมด **ไม่ได้เชื่อมต่อระบบ ERP จริง ไม่มีการโอนเงินหรือจ่ายเงินจริง** ไม่ส่งอีเมล และไม่ลงบัญชีจริง
+
+## สรุปย่อ (ภาษาไทย)
+
+- **ปัญหาที่แก้:** ช่วยลดความผิดพลาดและความล่าช้าในการตรวจสอบใบแจ้งหนี้ฝั่งบัญชีจ่าย (3-Way Match: Invoice / PO / GR) เช่น ราคาไม่ตรง PO ฉบับมีผล วางบิลเกินยอดรับสินค้า/ยอดสั่งคงเหลือ ใบแจ้งหนี้ซ้ำ ผู้ขายหรือรายการสินค้าไม่ตรง และคำนวณส่วนลด/VAT/ยอดรวมผิด พร้อมเก็บประวัติการตรวจสอบย้อนหลังได้
+- **วิธีตรวจด้วยกฎ R01–R08:** ใช้ Deterministic Rule Engine (ไม่ใช้ AI ในการตัดสิน) คำนวณทศนิยมคงที่ด้วย `BigInt` (ปัดเศษ `HALF_UP` 2 ตำแหน่ง, VAT 7%, จัดสรรยอด GR แบบ FIFO, เลือก PO `ACTIVE` revision ล่าสุด) ตรวจครบทุกกฎตั้งแต่ **R01–R08** โดยไม่หยุดเมื่อพบข้อผิดแรก (ความครบถ้วนของเอกสาร/PO/GR, ผู้ขาย, รายการ/หน่วย, ราคา, จำนวนคงเหลือ, ยอดเงิน/VAT, ใบซ้ำ `vendor_id + invoice_no`, และความไม่กำกวมของข้อมูล)
+- **บทบาทของคนและ AI:**
+  - **AI (Gemini ฝั่งเซิร์ฟเวอร์):** ทำหน้าที่สกัดข้อความ/ไฟล์เอกสารจำลองเป็น JSON (ระบุ `null` เมื่อไม่ชัดเจน ไม่เดาค่า) และช่วยอธิบายผลตรวจจาก Rule Engine เท่านั้น **ไม่มีสิทธิ์อนุมัติหรือสั่งจ่ายเงิน**
+  - **คน (เจ้าหน้าที่/ผู้จัดการ/ผู้ตรวจสอบ):** ตรวจสอบและแก้ไขข้อมูลที่นำเข้า ยืนยันผลการตรวจ ระบุเหตุผล และอนุมัติหรือปฏิเสธใบแจ้งหนี้ พร้อมบันทึก Audit Log (หากมีการแก้ไขเอกสารหลังอนุมัติ สถานะตรวจจะเปลี่ยนเป็น `STALE` และยกเลิกการอนุมัติเป็น `INVALIDATED` อัตโนมัติ)
+- **ผลทดสอบที่รันจริง (บนชุดข้อมูลจำลองของโปรเจกต์):**
+  - ตรวจสอบ TypeScript (`npx tsc --noEmit`) ผ่าน
+  - รันชุดทดสอบ `executeGroundTruthTestSuite()` (12 กรณีจำลอง): ชุดหลักผ่าน **10/10** (`CASE-01`–`CASE-10`), ตรวจพบกรณีผิดปกติ **6/6** (`CASE-05`–`CASE-10`), แจ้งเตือนผิดในกรณีปกติ **0/4** (`CASE-01`–`CASE-04`), และชุดทดสอบพิเศษผ่าน **2/2** (`CASE-11` ใช้ GR ซ้ำ, `CASE-12` แก้เอกสารหลังอนุมัติ)
+- **ข้อจำกัด:** ใช้ข้อมูลจำลองในหน่วยความจำเบราว์เซอร์เท่านั้น ไม่มีระบบยืนยันตัวตนจริง (บทบาทผู้ใช้เป็นการจำลอง) ไม่เชื่อม ERP หรือระบบการเงินจริง ผลทดสอบวัดจากกรณีจำลอง 12 ชุด ไม่ใช่ข้อมูลผลิตจริง และส่วนสกัด/อธิบายด้วย Gemini ต้องตั้งค่า `GEMINI_API_KEY` ฝั่งเซิร์ฟเวอร์
+
+## Executive Summary (English)
+
+- **Problem Solved:** Helps reduce manual errors and missed discrepancies in Accounts Payable 3-Way Match (Invoice / PO / GR)—such as mismatched PO prices, over-billing beyond remaining GR/PO quantities, duplicate invoices, vendor or line-item mismatches, and discount/VAT/total calculation errors—while preserving auditability.
+- **Verification via Rules R01–R08:** Uses a deterministic Rule Engine (no AI in decision logic) with `BigInt` fixed-point decimal math (`HALF_UP` to 2 decimals, 7% VAT, FIFO GR allocation, highest `ACTIVE` PO revision). It evaluates all rules **R01–R08** without stopping on the first failure (document/PO/GR linkage, vendor match, item/unit/line match, unit price, remaining GR/PO quantity, line/VAT/total math, duplicate `vendor_id + invoice_no`, and required/unambiguous fields).
+- **Human & AI Roles:**
+  - **AI (Server-side Gemini):** Only extracts simulated document text/files into JSON (using `null` for unclear fields without guessing) and explains Rule Engine outputs. **AI has no authority to approve or trigger payments.**
+  - **Human:** Reviews imported/extracted data, confirms checks, provides reasons, and approves or rejects invoices with an Audit Log (editing an invoice after approval automatically marks validation `STALE` and `INVALIDATED`s the approval).
+- **Observed Test Results (on the project's simulated dataset):**
+  - TypeScript check (`npx tsc --noEmit`) passed.
+  - `executeGroundTruthTestSuite()` (12 simulated cases): **10/10** core cases passed (`CASE-01`–`CASE-10`), **6/6** anomalies caught (`CASE-05`–`CASE-10`), **0/4** false positives on normal cases (`CASE-01`–`CASE-04`), and **2/2** extra cases passed (`CASE-11` reused GR, `CASE-12` post-approval edit invalidation).
+- **Limitations:** Prototype using mock data in browser memory only; not connected to any real ERP, payment, email, or accounting system. User roles are simulated (no real auth). Test metrics reflect the 12 simulated cases rather than live production data, and Gemini features require a server-side `GEMINI_API_KEY`.
+
+---
+
 เว็บแอปพลิเคชันภาษาไทยสำหรับเจ้าหน้าที่บัญชีจ่าย (Accounts Payable) เพื่อสาธิตแนวทางการตรวจสอบใบแจ้งหนี้แบบ 3-Way Match (Invoice / PO / GR) โดยแยกชั้น **UI**, **ข้อมูลจำลอง**, **Rule Engine กำหนดแน่นอน**, **การอนุมัติโดยคน + Audit Log**, และ **ผู้ช่วย Gemini ฝั่งเซิร์ฟเวอร์** ออกจากกันอย่างชัดเจน
 
 ## 1. ขอบเขตและข้อจำกัด (Scope & Limitations)
