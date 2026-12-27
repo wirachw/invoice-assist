@@ -16,8 +16,6 @@ interface ApprovalViewProps {
   staleKeys: Set<string>;
   currentRole: UserRole;
   actorName: string;
-  onChangeRole: (role: UserRole) => void;
-  onChangeActorName: (name: string) => void;
   onApprove: (invoiceKey: string, reason: string, humanConfirmed: boolean) => { ok: boolean; error?: string };
   onReject: (invoiceKey: string, reason: string) => { ok: boolean; error?: string };
   onReverifyAll: () => void;
@@ -30,8 +28,6 @@ export function ApprovalView({
   staleKeys,
   currentRole,
   actorName,
-  onChangeRole,
-  onChangeActorName,
   onApprove,
   onReject,
   onReverifyAll,
@@ -105,30 +101,12 @@ export function ApprovalView({
           <p className="text-[11px] text-slate-600">{roleInfo.description}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={currentRole}
-            onChange={(e) => {
-              const next = e.target.value as UserRole;
-              onChangeRole(next);
-              onChangeActorName(SIMULATED_ROLES[next].defaultActor);
-              setFeedback(null);
-            }}
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:border-[#0F2342]"
-          >
-            {(Object.keys(SIMULATED_ROLES) as UserRole[]).map((r) => (
-              <option key={r} value={r}>
-                {SIMULATED_ROLES[r].label} {SIMULATED_ROLES[r].canApprove ? '(อนุมัติได้)' : '(อนุมัติไม่ได้)'}
-              </option>
-            ))}
-          </select>
-
-          <input
-            value={actorName}
-            onChange={(e) => onChangeActorName(e.target.value)}
-            placeholder="ชื่อผู้ดำเนินการ"
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white w-44 focus:outline-none focus:border-[#0F2342]"
-          />
+        <div className="text-xs text-right">
+          <div className="font-medium text-slate-900">{actorName}</div>
+          <div className="text-slate-600">
+            {roleInfo.label} {roleInfo.canApprove ? '(อนุมัติได้)' : '(อนุมัติไม่ได้)'}
+          </div>
+          <div className="text-[11px] text-slate-500">เปลี่ยนผู้ใช้: กด “ออกจากระบบ” ที่เมนู</div>
         </div>
       </div>
 

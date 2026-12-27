@@ -20,6 +20,7 @@ import { ImportView } from './components/ImportView';
 import { ResultsView } from './components/ResultsView';
 import { ApprovalView } from './components/ApprovalView';
 import { HistoryView } from './components/HistoryView';
+import { LoginView } from './components/LoginView';
 import { TestsAndDocsView } from './components/TestsAndDocsView';
 import {
   DEFAULT_POLICY,
@@ -86,6 +87,7 @@ function createInitialState() {
 
 export default function App() {
   const [initial] = useState(createInitialState);
+  const [loggedIn, setLoggedIn] = useState(false);
   const [page, setPage] = useState<AppPage>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -363,6 +365,20 @@ export default function App() {
 
   const currentNavTitle = NAV_ITEMS.find((n) => n.id === page)?.label ?? 'ภาพรวม';
 
+  if (!loggedIn) {
+    return (
+      <LoginView
+        onLogin={(role) => {
+          setCurrentRole(role);
+          setActorName(SIMULATED_ROLES[role].defaultActor);
+          setPage('dashboard');
+          setMobileMenuOpen(false);
+          setLoggedIn(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-slate-50/60 text-slate-900">
       {/* Mobile overlay */}
@@ -436,6 +452,9 @@ export default function App() {
         <div className="px-5 py-4 border-t border-white/10 text-[11px] text-slate-300 space-y-1">
           <div className="text-white font-medium truncate">{actorName}</div>
           <div className="truncate">{SIMULATED_ROLES[currentRole].label} (จำลอง)</div>
+          <button onClick={() => setLoggedIn(false)} className="underline hover:text-white">
+            ออกจากระบบ
+          </button>
         </div>
       </aside>
 
@@ -517,8 +536,6 @@ export default function App() {
               staleKeys={staleKeys}
               currentRole={currentRole}
               actorName={actorName}
-              onChangeRole={setCurrentRole}
-              onChangeActorName={setActorName}
               onApprove={handleApprove}
               onReject={handleReject}
               onReverifyAll={handleRunAllVerification}
