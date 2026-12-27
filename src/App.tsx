@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Upload,
@@ -40,6 +40,12 @@ import {
   PurchaseOrderLine,
   UserRole,
 } from './types/invoice';
+import {
+  fetchWorkspaceState,
+  persistAuditLogs,
+  persistWorkspaceState,
+  resetWorkspaceOnServer,
+} from './services/persistenceApi';
 import { makeInvoiceKey, runRuleEngine } from './validation/ruleEngine';
 
 const NAV_ITEMS: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }> = [
@@ -114,6 +120,60 @@ export default function App() {
     initial.initialVerifications[0]?.invoice_key ?? null
   );
 
+  const hydratedRef = useRef(false);
+  const skipNextPersistRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchWorkspaceState()
+      .then((data) => {
+        if (!active) return;
+        skipNextPersistRef.current = true;
+        setInvoices(data.invoices);
+        setPos(data.pos);
+        setGrs(data.grs);
+        setHistory(data.history);
+        setVerifications(data.verifications);
+        setDataVersions(data.dataVersions);
+        setStaleKeys(new Set(data.staleKeys));
+        setApprovals(data.approvals);
+        setAuditLogs(data.auditLogs);
+        setSelectedKey((prev) =>
+          prev && data.verifications.some((v) => v.invoice_key === prev)
+            ? prev
+            : (data.verifications[0]?.invoice_key ?? null)
+        );
+        hydratedRef.current = true;
+      })
+      .catch((err) => {
+        console.error('SQLite state load failed, using in-memory fallback:', err);
+        hydratedRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+    persistWorkspaceState({
+      invoices,
+      pos,
+      grs,
+      history,
+      verifications,
+      dataVersions,
+      staleKeys: Array.from(staleKeys),
+      approvals,
+    }).catch((err) => {
+      console.error('SQLite state persist failed:', err);
+    });
+  }, [invoices, pos, grs, history, verifications, dataVersions, staleKeys, approvals]);
+
   const staleCount = staleKeys.size;
   const reviewCount = useMemo(
     () => verifications.filter((v) => !staleKeys.has(v.invoice_key) && v.status === 'NEEDS_REVIEW').length,
@@ -123,6 +183,11 @@ export default function App() {
   const appendLog = (entry: AuditLogEntry | AuditLogEntry[]) => {
     const arr = Array.isArray(entry) ? entry : [entry];
     setAuditLogs((prev) => [...arr, ...prev]);
+    if (hydratedRef.current) {
+      persistAuditLogs(arr).catch((err) => {
+        console.error('SQLite audit log persist failed:', err);
+      });
+    }
   };
 
   const runVerificationWithData = (
@@ -338,29 +403,47 @@ export default function App() {
   };
 
   const handleResetMockData = () => {
-    const fresh = createInitialState();
-    setInvoices(MOCK_INVOICES);
-    setPos(MOCK_POS);
-    setGrs(MOCK_GRS);
-    setHistory(MOCK_HISTORY);
-    setVerifications(fresh.initialVerifications);
-    setDataVersions(fresh.dataVersions);
-    setStaleKeys(new Set());
-    setApprovals({});
-    setSelectedKey(fresh.initialVerifications[0]?.invoice_key ?? null);
-    appendLog({
-      id: `AUD-RST-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      invoice_key: 'BATCH',
-      invoice_no: 'ทั้งหมด',
-      action: 'RESET',
-      actor_name: actorName || SIMULATED_ROLES[currentRole].defaultActor,
-      actor_role: currentRole,
-      data_version: 1,
-      before_status: 'CURRENT',
-      after_status: 'DEFAULT_MOCK_10_SETS',
-      reason: 'รีเซ็ตข้อมูลจำลองกลับเป็นค่าเริ่มต้น',
-    });
+    const currentActor = actorName || SIMULATED_ROLES[currentRole].defaultActor;
+    resetWorkspaceOnServer(currentActor, currentRole)
+      .then((data) => {
+        skipNextPersistRef.current = true;
+        setInvoices(data.invoices);
+        setPos(data.pos);
+        setGrs(data.grs);
+        setHistory(data.history);
+        setVerifications(data.verifications);
+        setDataVersions(data.dataVersions);
+        setStaleKeys(new Set(data.staleKeys));
+        setApprovals(data.approvals);
+        setAuditLogs(data.auditLogs);
+        setSelectedKey(data.verifications[0]?.invoice_key ?? null);
+      })
+      .catch((err) => {
+        console.error('SQLite reset failed, resetting in memory:', err);
+        const fresh = createInitialState();
+        setInvoices(MOCK_INVOICES);
+        setPos(MOCK_POS);
+        setGrs(MOCK_GRS);
+        setHistory(MOCK_HISTORY);
+        setVerifications(fresh.initialVerifications);
+        setDataVersions(fresh.dataVersions);
+        setStaleKeys(new Set());
+        setApprovals({});
+        setSelectedKey(fresh.initialVerifications[0]?.invoice_key ?? null);
+        appendLog({
+          id: `AUD-RST-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          invoice_key: 'BATCH',
+          invoice_no: 'ทั้งหมด',
+          action: 'RESET',
+          actor_name: currentActor,
+          actor_role: currentRole,
+          data_version: 1,
+          before_status: 'CURRENT',
+          after_status: 'DEFAULT_MOCK_10_SETS',
+          reason: 'รีเซ็ตข้อมูลจำลองกลับเป็นค่าเริ่มต้น',
+        });
+      });
   };
 
   const currentNavTitle = NAV_ITEMS.find((n) => n.id === page)?.label ?? 'ภาพรวม';

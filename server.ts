@@ -3,6 +3,14 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  appendAuditLogs,
+  getDb,
+  getDbPath,
+  loadWorkspaceState,
+  resetWorkspaceState,
+  saveWorkspaceState,
+} from './server/db';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,6 +62,7 @@ function handleGeminiError(err: unknown, res: Response): void {
 }
 
 async function startServer() {
+  getDb();
   const app = express();
   app.use(express.json({ limit: '12mb' }));
 
@@ -63,7 +72,78 @@ async function startServer() {
       ok: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       model: GEMINI_MODEL,
+      db: {
+        ok: true,
+        engine: 'node:sqlite',
+        path: getDbPath(),
+      },
     });
+  });
+
+  // SQLite Workspace State Persistence APIs
+  app.get('/api/state', (_req: Request, res: Response) => {
+    try {
+      const state = loadWorkspaceState();
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: `ไม่สามารถโหลดข้อมูลจาก SQLite ได้: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  });
+
+  app.put('/api/state', (req: Request, res: Response) => {
+    try {
+      const body = req.body ?? {};
+      if (!Array.isArray(body.invoices) || !Array.isArray(body.verifications)) {
+        res.status(400).json({ error: 'รูปแบบข้อมูลสถานะไม่ถูกต้อง' });
+        return;
+      }
+      saveWorkspaceState({
+        invoices: body.invoices,
+        pos: Array.isArray(body.pos) ? body.pos : [],
+        grs: Array.isArray(body.grs) ? body.grs : [],
+        history: Array.isArray(body.history) ? body.history : [],
+        verifications: body.verifications,
+        dataVersions: body.dataVersions ?? {},
+        staleKeys: Array.isArray(body.staleKeys) ? body.staleKeys : [],
+        approvals: body.approvals ?? {},
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: `ไม่สามารถบันทึกข้อมูลลง SQLite ได้: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  });
+
+  app.post('/api/audit-logs', (req: Request, res: Response) => {
+    try {
+      const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+      appendAuditLogs(entries);
+      res.json({ ok: true, count: entries.length });
+    } catch (err) {
+      res.status(500).json({
+        error: `ไม่สามารถบันทึก Audit Log ลง SQLite ได้: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  });
+
+  app.post('/api/state/reset', (req: Request, res: Response) => {
+    try {
+      const actorName = typeof req.body?.actorName === 'string' && req.body.actorName.trim()
+        ? req.body.actorName.trim()
+        : 'เจ้าหน้าที่บัญชีจ่าย';
+      const actorRole = typeof req.body?.actorRole === 'string' && req.body.actorRole.trim()
+        ? req.body.actorRole.trim()
+        : 'AP_CLERK';
+      const state = resetWorkspaceState(actorName, actorRole);
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: `ไม่สามารถรีเซ็ตข้อมูลใน SQLite ได้: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   });
 
   /**
